@@ -35,7 +35,7 @@ pico_sdk_init()
 
 # Add executable. Default name is the project name, version 0.1
 
-add_executable(DIY-Drone DIY-Drone.c )
+add_executable(DIY-Drone DIY-Drone.cpp )
 
 pico_set_program_name(DIY-Drone "DIY-Drone")
 pico_set_program_version(DIY-Drone "0.1")
@@ -46,7 +46,8 @@ pico_enable_stdio_usb(DIY-Drone 1)
 
 # Add the standard library to the build
 target_link_libraries(DIY-Drone
-        pico_stdlib)
+        pico_stdlib
+        hardware_i2c)
 
 # Add the standard include files to the build
 target_include_directories(DIY-Drone PRIVATE
