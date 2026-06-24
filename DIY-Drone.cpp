@@ -1,9 +1,11 @@
 #include <stdio.h>
 #include "pico/stdlib.h"
-#include "hardware/i2c.h"
 #include "cmath"
+#include "hardware/i2c.h"
+#include "hardware/spi.h"
 
-#define I2C_PORT i2c0
+// IMU (HW-290)
+#define i2c_PORT i2c0
 #define PIN_SDA 0
 #define PIN_SCL 1
 
@@ -63,50 +65,58 @@ float magn_z_gs;
 float pressure;
 float baro_temp;
 
-//helper functions to read and write registers
-void read_regs(uint8_t device, uint8_t reg, uint8_t *buffer, size_t len) {
-    i2c_write_blocking(I2C_PORT, device, &reg, 1, true);
-    i2c_read_blocking(I2C_PORT, device, buffer, len, false);
+//Transceiver(NRF24L01)
+uint8_t message[8] = {'I', 'L', 'I', 'C', 'K', 'D', 'I', 'H'};
+
+
+//helper functions to read and write in spi
+
+
+//helper functions to read and write registers fir 12c
+void i2c_read_regs(uint8_t device, uint8_t reg, uint8_t *buffer, size_t len) {
+    i2c_write_blocking(i2c_PORT, device, &reg, 1, true);
+    i2c_read_blocking(i2c_PORT, device, buffer, len, false);
 }
 
-short read_s16(uint8_t device, uint8_t reg) {
+short i2c_read_s16(uint8_t device, uint8_t reg) {
     uint8_t buf[2];
-    read_regs(BMP180_ADDR, reg, buf, 2);
+    i2c_read_regs(device, reg, buf, 2);
     return (short)((buf[0] << 8) | buf[1]);
 }
 
-unsigned short read_u16(uint8_t device, uint8_t reg) {
+unsigned short i2c_read_u16(uint8_t device, uint8_t reg) {
     uint8_t buf[2];
-    read_regs(BMP180_ADDR, reg, buf, 2);
+    i2c_read_regs(device, reg, buf, 2);
     return (unsigned short)((buf[0] << 8) | buf[1]);
 }
 
-void write_register(uint8_t device, uint8_t reg, uint8_t val){
+void i2c_write_register(uint8_t device, uint8_t reg, uint8_t val){
     uint8_t buf[2] = {reg, val};
-    i2c_write_blocking(I2C_PORT, device, buf, 2, false);
+    i2c_write_blocking(i2c_PORT, device, buf, 2, false);
 }
 
+
 void bmp180_read_calibration(){
-    AC1 = read_s16(BMP180_ADDR, 0xAA);
-    AC2 = read_s16(BMP180_ADDR, 0xAC);
-    AC3 = read_s16(BMP180_ADDR, 0xAE);
-    AC4 = read_u16(BMP180_ADDR, 0xB0);
-    AC5 = read_u16(BMP180_ADDR, 0xB2);
-    AC6 = read_u16(BMP180_ADDR, 0xB4);
-    B1  = read_s16(BMP180_ADDR, 0xB6);
-    B2  = read_s16(BMP180_ADDR, 0xB8);
-    MB  = read_s16(BMP180_ADDR, 0xBA);
-    MC  = read_s16(BMP180_ADDR, 0xBC);
-    MD  = read_s16(BMP180_ADDR, 0xBE);
+    AC1 = i2c_read_s16(BMP180_ADDR, 0xAA);
+    AC2 = i2c_read_s16(BMP180_ADDR, 0xAC);
+    AC3 = i2c_read_s16(BMP180_ADDR, 0xAE);
+    AC4 = i2c_read_u16(BMP180_ADDR, 0xB0);
+    AC5 = i2c_read_u16(BMP180_ADDR, 0xB2);
+    AC6 = i2c_read_u16(BMP180_ADDR, 0xB4);
+    B1  = i2c_read_s16(BMP180_ADDR, 0xB6);
+    B2  = i2c_read_s16(BMP180_ADDR, 0xB8);
+    MB  = i2c_read_s16(BMP180_ADDR, 0xBA);
+    MC  = i2c_read_s16(BMP180_ADDR, 0xBC);
+    MD  = i2c_read_s16(BMP180_ADDR, 0xBE);
 }
 
 void bmp180_read(int16_t &temp, int32_t &pres){
     //Temp must be first, so activate must be done evreytime
-    write_register(BMP180_ADDR, REG_CONTROL, CMD_READ_TEMP);
+    i2c_write_register(BMP180_ADDR, REG_CONTROL, CMD_READ_TEMP);
     sleep_ms(5);
 
     //read 16bit temp
-    temp = read_u16(BMP180_ADDR, REG_DATA);
+    temp = i2c_read_u16(BMP180_ADDR, REG_DATA);
 
     // Pressure different accuracies but takes more time
     uint8_t resolution = 0x34;
@@ -115,7 +125,7 @@ void bmp180_read(int16_t &temp, int32_t &pres){
     else if (OSS == 2) resolution = 0x84;
     else if (OSS == 3) resolution = 0xF4;
     // tell BMP to get the pressure at resolution
-    write_register(BMP180_ADDR, REG_CONTROL, resolution);
+    i2c_write_register(BMP180_ADDR, REG_CONTROL, resolution);
     if (OSS == 0) sleep_ms(5);
     else if (OSS == 1) sleep_ms(8);
     else if (OSS == 2) sleep_ms(14);
@@ -123,7 +133,7 @@ void bmp180_read(int16_t &temp, int32_t &pres){
 
     //turn 3 8 bits into a 24 bit also a little bitshift with the OSS as dictated by BMP datasheet
     uint8_t pressure_data[3];
-    read_regs(BMP180_ADDR, REG_DATA, pressure_data, 3);
+    i2c_read_regs(BMP180_ADDR, REG_DATA, pressure_data, 3);
     pres = ((pressure_data[0] << 16) | (pressure_data[1] << 8) | pressure_data[2]) >> (8 - OSS);
 }
 
@@ -166,18 +176,19 @@ void bmp180_read_n_convert(float &final_temp, float &final_pressure){
     final_pressure = p / 100.0f;
 }
 
+
 void hmc5883L_reset(){
     //Enable with 8 samples average 011 + 15Hz(deaulft) 10000 
-    write_register(HMC5883L_ADDR, REG_CONFIG_A, 0x70);
+    i2c_write_register(HMC5883L_ADDR, REG_CONFIG_A, 0x70);
 
     //Either 0x00 for continuous 0x01 for single or 0x02 for idle
-    write_register(HMC5883L_ADDR, REG_MODE, 0x00);
+    i2c_write_register(HMC5883L_ADDR, REG_MODE, 0x00);
 }
 
 void hmc5883L_read(int16_t &mx, int16_t &my, int16_t &mz){
     uint8_t data[6];
 
-    read_regs(HMC5883L_ADDR, REG_HMCDATA_START, data, 6);
+    i2c_read_regs(HMC5883L_ADDR, REG_HMCDATA_START, data, 6);
 
     mx = (data[0] << 8) | data[1];
     my = (data[2] << 8) | data[3];
@@ -185,20 +196,21 @@ void hmc5883L_read(int16_t &mx, int16_t &my, int16_t &mz){
 
 }
 
+
 void mpu6050_reset(){
     // Enable with clock speed of gyro x
-    write_register(MPU6050_ADDR, REG_PWR_MGMT_1, 0x01);
+    i2c_write_register(MPU6050_ADDR, REG_PWR_MGMT_1, 0x01);
 
     //8g 
-    write_register(MPU6050_ADDR, REG_ACCEL_CONFIG, 0x10);
+    i2c_write_register(MPU6050_ADDR, REG_ACCEL_CONFIG, 0x10);
 
     //500d/s
-    write_register(MPU6050_ADDR, REG_GYRO_CONFIG, 0x08);
+    i2c_write_register(MPU6050_ADDR, REG_GYRO_CONFIG, 0x08);
 }
 
 void mpu6050_read(int16_t &ax, int16_t &ay, int16_t &az, int16_t &temp, int16_t &gx, int16_t &gy, int16_t &gz){
     uint8_t buffer[14];
-    read_regs(MPU6050_ADDR, REG_MPUDATA_START, buffer, 14);
+    i2c_read_regs(MPU6050_ADDR, REG_MPUDATA_START, buffer, 14);
 
     ax = (buffer[0] << 8) | buffer[1];
     ay = (buffer[2] << 8) | buffer[3];
@@ -210,7 +222,6 @@ void mpu6050_read(int16_t &ax, int16_t &ay, int16_t &az, int16_t &temp, int16_t 
     gy = (buffer[10] << 8) | buffer[11];
     gz = (buffer[12] << 8) | buffer[13];
 }
-
 
 void mpu6050_calibrate(){
     printf("Calibrating... Leave the MPU6050 perfectly still and level!\n");
@@ -261,7 +272,6 @@ float calculate_roll(float ax, float ay, float az){
     return atan2(ax, sqrt(az * az + ay * ay)) * 180/M_PI;
 }
 
-
 float calculate_height(){
     return 1.0;
 }
@@ -269,48 +279,54 @@ float calculate_height(){
 int main(){   
     stdio_init_all();
 
-    i2c_init(I2C_PORT, 100 * 1000);
+    // I2C init
+    i2c_init(i2c_PORT, 100 * 1000);
     gpio_set_function(PIN_SCL, GPIO_FUNC_I2C);
     gpio_set_function(PIN_SDA, GPIO_FUNC_I2C);
     gpio_pull_up(PIN_SCL);
     gpio_pull_up(PIN_SDA);
+
+    //SPI Init
     
     mpu6050_reset();
     sleep_ms(3000);
 
     // mpu6050_calibrate();
     bmp180_read_calibration();
+    
+
 
     while (true) {
 
-        mpu6050_read(raw_ax, raw_ay, raw_az, mpu_raw_temp, raw_gx, raw_gy, raw_gz);
+        // mpu6050_read(raw_ax, raw_ay, raw_az, mpu_raw_temp, raw_gx, raw_gy, raw_gz);
         
-        accel_x_g = (raw_ax - offsets.ax) / 4096.0;
-        accel_y_g = (raw_ay - offsets.ay) / 4096.0;
-        accel_z_g = (raw_az - offsets.az) / 4096.0;
-        mpu_temp_c = (mpu_raw_temp / 340.0) + 36.53;
-        gyro_x_d = (raw_gx - offsets.gx) / 65.5;
-        gyro_y_d = (raw_gy - offsets.gy) / 65.5;
-        gyro_z_d = (raw_gz - offsets.gz) / 65.5;
+        // accel_x_g = (raw_ax - offsets.ax) / 4096.0;
+        // accel_y_g = (raw_ay - offsets.ay) / 4096.0;
+        // accel_z_g = (raw_az - offsets.az) / 4096.0;
+        // mpu_temp_c = (mpu_raw_temp / 340.0) + 36.53;
+        // gyro_x_d = (raw_gx - offsets.gx) / 65.5;
+        // gyro_y_d = (raw_gy - offsets.gy) / 65.5;
+        // gyro_z_d = (raw_gz - offsets.gz) / 65.5;
 
-        hmc5883L_read(raw_mx, raw_my, raw_mz);
-        magn_x_gs = raw_mx * 0.00092f;
-        magn_y_gs = raw_my * 0.00092f;
-        magn_z_gs = raw_mz * 0.00092f;
+        // hmc5883L_read(raw_mx, raw_my, raw_mz);
+        // magn_x_gs = raw_mx * 0.00092f;
+        // magn_y_gs = raw_my * 0.00092f;
+        // magn_z_gs = raw_mz * 0.00092f;
 
-        bmp180_read_n_convert(baro_temp, pressure);
+        // bmp180_read_n_convert(baro_temp, pressure);
 
 
-        printf("\n");
-        printf("Accel (g): X=%.2f Y=%.2f Z=%.2f | Temp of MPU: %.1f C | Gyro (deg/s): X=%.2f Y=%.2f Z=%.2f\n", 
-               accel_x_g, accel_y_g, accel_z_g, mpu_temp_c, gyro_x_d, gyro_y_d, gyro_z_d);
+        // printf("\n");
+        // printf("Accel (g): X=%.2f Y=%.2f Z=%.2f | Temp of MPU: %.1f C | Gyro (deg/s): X=%.2f Y=%.2f Z=%.2f\n", 
+        //        accel_x_g, accel_y_g, accel_z_g, mpu_temp_c, gyro_x_d, gyro_y_d, gyro_z_d);
 
-        printf("Magnet (gs): X=%.2f Y=%.2f Z=%.2f\n", 
-               magn_x_gs, magn_y_gs, magn_z_gs);
+        // printf("Magnet (gs): X=%.2f Y=%.2f Z=%.2f\n", 
+        //        magn_x_gs, magn_y_gs, magn_z_gs);
 
-        printf("Temp(C): Temp=%.2f\n", baro_temp);
+        // printf("Temp(C): Temp=%.2f\n", baro_temp);
 
-        printf("Pressure(kPa): Pressure=%.2f\n", pressure);
+        // printf("Pressure(kPa): Pressure=%.2f\n", pressure);
+        
 
 
         // calculate_yaw();
@@ -319,7 +335,5 @@ int main(){
         // calculate_height();
 
         sleep_ms(50);
-
     }
 }
-

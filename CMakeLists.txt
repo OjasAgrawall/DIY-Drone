@@ -47,7 +47,8 @@ pico_enable_stdio_usb(DIY-Drone 1)
 # Add the standard library to the build
 target_link_libraries(DIY-Drone
         pico_stdlib
-        hardware_i2c)
+        hardware_i2c
+        hardware_spi)
 
 # Add the standard include files to the build
 target_include_directories(DIY-Drone PRIVATE
