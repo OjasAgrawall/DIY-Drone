@@ -3,11 +3,12 @@
 #include "cmath"
 #include "hardware/i2c.h"
 #include "hardware/spi.h"
+#include "hardware/pwm.h"
 
 // IMU (HW-290)
 #define i2c_PORT i2c0
-#define PIN_SDA 0
-#define PIN_SCL 1
+#define PIN_SDA 12
+#define PIN_SCL 13
 
 //MPU6050 accel / gyro
 const uint8_t MPU6050_ADDR = 0x68;
@@ -68,25 +69,41 @@ float baro_temp;
 //Transceiver(NRF24L01)
 uint8_t message[8] = {'I', 'L', 'I', 'C', 'K', 'D', 'I', 'H'};
 
+#define motor1A 2 
+#define motor1B 3 
+
+#define motor2A 4 
+#define motor2B 5 
+
+#define motor3A 6
+#define motor3B 7 
+
+#define motor4A 8 
+#define motor4B 9
+
+#define wrap 1000
+
 
 //helper functions to read and write in spi
+// void spi_read_registers(uint8_t device, uint8_t reg, uint8_t *buffer, size_t len){}
 
+// void spi_write_register(uint8_t device, uint8_t reg, uint8_t val){}
 
-//helper functions to read and write registers fir 12c
-void i2c_read_regs(uint8_t device, uint8_t reg, uint8_t *buffer, size_t len) {
+//helper functions to read and write registers for 12c
+void i2c_read_registers(uint8_t device, uint8_t reg, uint8_t *buffer, size_t len) {
     i2c_write_blocking(i2c_PORT, device, &reg, 1, true);
     i2c_read_blocking(i2c_PORT, device, buffer, len, false);
 }
 
 short i2c_read_s16(uint8_t device, uint8_t reg) {
     uint8_t buf[2];
-    i2c_read_regs(device, reg, buf, 2);
+    i2c_read_registers(device, reg, buf, 2);
     return (short)((buf[0] << 8) | buf[1]);
 }
 
 unsigned short i2c_read_u16(uint8_t device, uint8_t reg) {
     uint8_t buf[2];
-    i2c_read_regs(device, reg, buf, 2);
+    i2c_read_registers(device, reg, buf, 2);
     return (unsigned short)((buf[0] << 8) | buf[1]);
 }
 
@@ -133,7 +150,7 @@ void bmp180_read(int16_t &temp, int32_t &pres){
 
     //turn 3 8 bits into a 24 bit also a little bitshift with the OSS as dictated by BMP datasheet
     uint8_t pressure_data[3];
-    i2c_read_regs(BMP180_ADDR, REG_DATA, pressure_data, 3);
+    i2c_read_registers(BMP180_ADDR, REG_DATA, pressure_data, 3);
     pres = ((pressure_data[0] << 16) | (pressure_data[1] << 8) | pressure_data[2]) >> (8 - OSS);
 }
 
@@ -188,7 +205,7 @@ void hmc5883L_reset(){
 void hmc5883L_read(int16_t &mx, int16_t &my, int16_t &mz){
     uint8_t data[6];
 
-    i2c_read_regs(HMC5883L_ADDR, REG_HMCDATA_START, data, 6);
+    i2c_read_registers(HMC5883L_ADDR, REG_HMCDATA_START, data, 6);
 
     mx = (data[0] << 8) | data[1];
     my = (data[2] << 8) | data[3];
@@ -210,7 +227,7 @@ void mpu6050_reset(){
 
 void mpu6050_read(int16_t &ax, int16_t &ay, int16_t &az, int16_t &temp, int16_t &gx, int16_t &gy, int16_t &gz){
     uint8_t buffer[14];
-    i2c_read_regs(MPU6050_ADDR, REG_MPUDATA_START, buffer, 14);
+    i2c_read_registers(MPU6050_ADDR, REG_MPUDATA_START, buffer, 14);
 
     ax = (buffer[0] << 8) | buffer[1];
     ay = (buffer[2] << 8) | buffer[3];
@@ -288,15 +305,50 @@ int main(){
 
     //SPI Init
     
+
+    //Motor Init
+    int motors[] = {motor1A, motor1B, motor2A, motor2B, motor3A, motor3B, motor4A, motor4B};
+    uint slices[8];
+
+    for (int i = 0; i < 8; i ++){
+        gpio_set_dir(motors[i], GPIO_OUT);
+        gpio_set_function(motors[i], GPIO_FUNC_PWM);
+
+        slices[i] = pwm_gpio_to_slice_num(motors[i]);
+        pwm_set_wrap(slices[i], wrap);
+        pwm_set_enabled(slices[i], true);
+    }
+
+    // Calibrations and resets
     mpu6050_reset();
     sleep_ms(3000);
 
     // mpu6050_calibrate();
     bmp180_read_calibration();
     
-
-
     while (true) {
+        
+        pwm_set_chan_level(slices[1], pwm_gpio_to_channel(motor1B), 0);
+        pwm_set_chan_level(slices[3], pwm_gpio_to_channel(motor2B), 0);
+        pwm_set_chan_level(slices[5], pwm_gpio_to_channel(motor3B), 0);
+        pwm_set_chan_level(slices[7], pwm_gpio_to_channel(motor4B), 0);
+
+        for(int i = 0; i < 1000; i ++){
+            pwm_set_chan_level(slices[0], pwm_gpio_to_channel(motor1A), i);
+            pwm_set_chan_level(slices[2], pwm_gpio_to_channel(motor2A), i);
+            pwm_set_chan_level(slices[4], pwm_gpio_to_channel(motor3A), i);
+            pwm_set_chan_level(slices[6], pwm_gpio_to_channel(motor4A), i);
+            sleep_ms(10);
+        }
+
+        for(int i = 1000; i > 0 ; i --){
+            pwm_set_chan_level(slices[0], pwm_gpio_to_channel(motor1A), i);
+            pwm_set_chan_level(slices[2], pwm_gpio_to_channel(motor2A), i);
+            pwm_set_chan_level(slices[4], pwm_gpio_to_channel(motor3A), i);
+            pwm_set_chan_level(slices[6], pwm_gpio_to_channel(motor4A), i);
+            sleep_ms(10);
+        }
+
 
         // mpu6050_read(raw_ax, raw_ay, raw_az, mpu_raw_temp, raw_gx, raw_gy, raw_gz);
         
