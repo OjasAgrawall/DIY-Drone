@@ -6,9 +6,9 @@
 #include "hardware/pwm.h"
 
 // IMU (HW-290)
-#define i2c_PORT i2c0
-#define PIN_SDA 12
-#define PIN_SCL 13
+#define i2c_PORT i2c1
+#define PIN_SDA 14
+#define PIN_SCL 15
 
 //MPU6050 accel / gyro
 const uint8_t MPU6050_ADDR = 0x68;
@@ -69,17 +69,27 @@ float baro_temp;
 //Transceiver(NRF24L01)
 uint8_t message[8] = {'I', 'L', 'I', 'C', 'K', 'D', 'I', 'H'};
 
+#define spi_PORT spi1
+#define SCK_PIN 10
+#define TX_PIN 11
+#define RX_PIN 12
+#define CSN_PIN 13
+#define CE_PIN 16
+#define IRQ_PIN 17
+
+
+// Motors 
 #define motor1A 2 
 #define motor1B 3 
 
 #define motor2A 4 
 #define motor2B 5 
 
-#define motor3A 6
-#define motor3B 7 
+#define motor3A 18
+#define motor3B 19
 
-#define motor4A 8 
-#define motor4B 9
+#define motor4A 20
+#define motor4B 21
 
 #define wrap 1000
 
