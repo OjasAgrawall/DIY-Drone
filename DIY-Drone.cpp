@@ -79,11 +79,11 @@ uint8_t message[8] = {'I', 'L', 'I', 'C', 'K', 'D', 'I', 'H'};
 
 
 // Motors 
-#define motor1A 2 
-#define motor1B 3 
+#define motor1A 6
+#define motor1B 7 
 
-#define motor2A 4 
-#define motor2B 5 
+#define motor2A 8 
+#define motor2B 9 
 
 #define motor3A 18
 #define motor3B 19
@@ -338,26 +338,41 @@ int main(){
     
     while (true) {
         
+        // CW
+        pwm_set_chan_level(slices[2], pwm_gpio_to_channel(motor2A), 0); 
+        pwm_set_chan_level(slices[6], pwm_gpio_to_channel(motor4A), 0);
+
+         pwm_set_chan_level(slices[3], pwm_gpio_to_channel(motor2B), 200);
+        pwm_set_chan_level(slices[7], pwm_gpio_to_channel(motor4B), 200);
+
+        //CCW
+        pwm_set_chan_level(slices[0], pwm_gpio_to_channel(motor1A), 200);
+        pwm_set_chan_level(slices[4], pwm_gpio_to_channel(motor3A), 200);
+
         pwm_set_chan_level(slices[1], pwm_gpio_to_channel(motor1B), 0);
-        pwm_set_chan_level(slices[3], pwm_gpio_to_channel(motor2B), 0);
         pwm_set_chan_level(slices[5], pwm_gpio_to_channel(motor3B), 0);
-        pwm_set_chan_level(slices[7], pwm_gpio_to_channel(motor4B), 0);
 
-        for(int i = 0; i < 1000; i ++){
-            pwm_set_chan_level(slices[0], pwm_gpio_to_channel(motor1A), i);
-            pwm_set_chan_level(slices[2], pwm_gpio_to_channel(motor2A), i);
-            pwm_set_chan_level(slices[4], pwm_gpio_to_channel(motor3A), i);
-            pwm_set_chan_level(slices[6], pwm_gpio_to_channel(motor4A), i);
-            sleep_ms(10);
-        }
+        
+       
 
-        for(int i = 1000; i > 0 ; i --){
-            pwm_set_chan_level(slices[0], pwm_gpio_to_channel(motor1A), i);
-            pwm_set_chan_level(slices[2], pwm_gpio_to_channel(motor2A), i);
-            pwm_set_chan_level(slices[4], pwm_gpio_to_channel(motor3A), i);
-            pwm_set_chan_level(slices[6], pwm_gpio_to_channel(motor4A), i);
-            sleep_ms(10);
-        }
+
+
+
+        // for(int i = 0; i < 1000; i ++){
+        //     pwm_set_chan_level(slices[0], pwm_gpio_to_channel(motor1A), i);
+        //     pwm_set_chan_level(slices[2], pwm_gpio_to_channel(motor2A), i);
+        //     pwm_set_chan_level(slices[4], pwm_gpio_to_channel(motor3A), i);
+        //     pwm_set_chan_level(slices[6], pwm_gpio_to_channel(motor4A), i);
+        //     sleep_ms(10);
+        // }
+
+        // for(int i = 1000; i > 0 ; i --){
+        //     pwm_set_chan_level(slices[0], pwm_gpio_to_channel(motor1A), i);
+        //     pwm_set_chan_level(slices[2], pwm_gpio_to_channel(motor2A), i);
+        //     pwm_set_chan_level(slices[4], pwm_gpio_to_channel(motor3A), i);
+        //     pwm_set_chan_level(slices[6], pwm_gpio_to_channel(motor4A), i);
+        //     sleep_ms(10);
+        // }
 
 
         // mpu6050_read(raw_ax, raw_ay, raw_az, mpu_raw_temp, raw_gx, raw_gy, raw_gz);
