@@ -27,11 +27,12 @@ struct MPUOffsets {
 } offsets;
 
 //HMC5883L magnet
-const uint8_t HMC5883L_ADDR = 0x1E;
+#define HMC5883L_ADDR 0x1E
 
-const uint8_t REG_CONFIG_A = 0x00;
-const uint8_t REG_MODE = 0x02;
-const uint8_t REG_HMCDATA_START = 0x03;
+#define REG_CONFIG_A 0x00
+#define REG_CONFIG_B 0x01
+#define REG_MODE 0x02
+#define REG_HMCDATA_START 0x03
 
 int16_t raw_mx, raw_my, raw_mz;
 
@@ -66,18 +67,6 @@ float magn_z_gs;
 float pressure;
 float baro_temp;
 
-//Transceiver(NRF24L01)
-uint8_t message[8] = {'I', 'L', 'I', 'C', 'K', 'D', 'I', 'H'};
-
-#define spi_PORT spi1
-#define SCK_PIN 10
-#define TX_PIN 11
-#define RX_PIN 12
-#define CSN_PIN 13
-#define CE_PIN 16
-#define IRQ_PIN 17
-
-
 // Motors 
 #define motor1A 6
 #define motor1B 7 
@@ -91,13 +80,53 @@ uint8_t message[8] = {'I', 'L', 'I', 'C', 'K', 'D', 'I', 'H'};
 #define motor4A 20
 #define motor4B 21
 
+#define S1 0
+#define S2 2
+#define S3 4
+#define S4 6
+
 #define wrap 1000
 
 
-//helper functions to read and write in spi
-// void spi_read_registers(uint8_t device, uint8_t reg, uint8_t *buffer, size_t len){}
+// SPI Defines
+#define NRF_SPI_PORT spi1
+#define PIN_CE   16
+#define PIN_MISO 12
+#define PIN_CSn  13
+#define PIN_SCK  10
+#define PIN_MOSI 11
 
-// void spi_write_register(uint8_t device, uint8_t reg, uint8_t val){}
+// Core nRF24L01 Commands
+#define R_REGISTER    0x00 // useless but makes it more readable
+#define W_REGISTER    0x20
+#define R_RX_PAYLOAD  0x61
+#define FLUSH_RX      0xE2
+#define W_TX_PAYLOAD  0xA0
+#define FLUSH_TX      0xE1
+#define NRF_ACTIVATE  0x50 // Send with 0x73 to activate or deactivate NRF_FEATURES Register
+#define R_RX_PL_WID   0x60
+
+// Core nRF24L01 Registers
+#define CONFIG        0x00 // xxxxxxAB | A -  1 = PWR_UP 0 = PWR_DOWN | B -  1 = PRX 0 = PTX
+#define EN_AA         0x01 // xxABCDEF | A - F Enable AutoAck on Pipe 5 - 0 | ENAA_P# Required when using DYNPD
+#define EN_RXADDR     0x02 // xxABCDEF | A - F Enable data pipe 5 - 0
+#define SETUP_AW      0x03 // xxxxxxAA | A - Address width 01 = 3 bytes, 10 = 4 bytes, 11 = 5 bytes
+#define SETUP_RETR    0x04 // AAAABBBB | Auto Retransmit Delay (A) - 0000 = 250uS delay, each increment increases by 250 uS delay | Auto Retransmit Count (B) - 0000 for 1, 1111 for 15 
+#define RF_CH         0x05 // xAAAAAAA | A - Sets the frequency to operate at
+#define RF_SETUP      0x06 // xxxABCCD | A - Force PLL lock (testing) | B - Data rate 0 = 1 Mbps 1 = 2 Mbps | C - RF output power 11 = strongest | D - Enable LNA
+#define NRF_STATUS    0x07 // xABCDDDE | A - Asserts when data ready in RX FIFO (W1C) | B - Asserts when data sent on TX FIFO, If ACK is EN, only asserts when ACK received (W1C) | C - Asserts when MAX_RT is reached (W1C) | D - Data Pipe number for the payload at RX FIFO | E - TX FIFO Full
+#define RX_ADDR_P0    0x0A // 39A | A - RX Address for Pipe 0 | Reset value = 0xE7E7E7E7E7
+#define TX_ADDR       0x10 // 39A | A - TX Address for Auto Ack set RX_ADDR_P0 equal to this value | Reset value = 0xE7E7E7E7E7
+#define RX_PW_P0      0x11 // xxAAAAAA | A - # of Bytes to expect in RX payload in data pipe 0 | Useless when using dynamic payload width
+#define DYNPD         0x1C // xxABCDEF | A - F Enable dynamic payload width on Pipe 5 - 0 | REQUIRES EN_DPL and ENAA_P#
+#define NRF_FEATURES  0x1D // xxxxxABC | A - Enables Dynamic Payload width (EN_DPL) | B - Enables Payload with ACK | C - Enables the W_TX_PAYLOAD_NOACK Command | REQUIRES The ACTIVATE SPI COMMAND to be activated
+
+//other values
+#define CHANNEL 76
+#define DATA_RATE 0x0F 
+#define DATA_SIZE 0x03
+#define CONFIG_TX 0x02
+#define CONFIG_RX 0x03
 
 //helper functions to read and write registers for 12c
 void i2c_read_registers(uint8_t device, uint8_t reg, uint8_t *buffer, size_t len) {
@@ -120,6 +149,80 @@ unsigned short i2c_read_u16(uint8_t device, uint8_t reg) {
 void i2c_write_register(uint8_t device, uint8_t reg, uint8_t val){
     uint8_t buf[2] = {reg, val};
     i2c_write_blocking(i2c_PORT, device, buf, 2, false);
+}
+
+void nrf_send_cmd(uint8_t cmd){
+    gpio_put(PIN_CSn, 0);
+    spi_write_blocking(NRF_SPI_PORT, &cmd, 1);
+    gpio_put(PIN_CSn, 1);
+}
+
+void nrf_send_cmd_data(uint8_t cmd, uint8_t data){
+    gpio_put(PIN_CSn, 0);
+    spi_write_blocking(NRF_SPI_PORT, &cmd, 1);
+    spi_write_blocking(NRF_SPI_PORT, &data, 1);
+    gpio_put(PIN_CSn, 1);
+}
+
+void nrf_write_reg(uint8_t reg, uint8_t value){
+    uint8_t buffer[2] = { (W_REGISTER | reg), value};
+
+    gpio_put(PIN_CSn, 0);
+    spi_write_blocking(NRF_SPI_PORT, buffer, 2);
+    gpio_put(PIN_CSn, 1);
+}
+
+void nrf_writeAlot_reg(uint8_t reg, uint8_t *buf, uint8_t len){
+    
+    uint8_t cmd = W_REGISTER | reg;
+    
+    gpio_put(PIN_CSn, 0);
+    spi_write_blocking(NRF_SPI_PORT, &cmd, 1); 
+    spi_write_blocking(NRF_SPI_PORT, buf, len);
+    gpio_put(PIN_CSn, 1);
+}
+
+uint8_t nrf_read_reg(uint8_t reg) {
+    //send the register and a blank byte
+    uint8_t buffer[2] = { (R_REGISTER | reg), 0x00};
+    uint8_t data[2] = {0};
+
+    // This transmits buffer and fills rx_buf at the exact same time.
+    gpio_put(PIN_CSn, 0);
+    spi_write_read_blocking(NRF_SPI_PORT, buffer, data, 2);
+    gpio_put(PIN_CSn, 1);
+
+    // rx_buf[0] contains the nRF Status byte
+    // rx_buf[1] contains the actual register value we asked for
+    return data[1];
+}
+
+void nrf_read_payload(uint8_t *buffer)
+{
+    uint8_t is_there_data = (nrf_read_reg(NRF_STATUS) & 0b0100'0000);
+
+    if (is_there_data == 0b0100'0000){
+        uint8_t size_of_data = nrf_read_reg(R_RX_PL_WID);
+        uint8_t recieved_data[33] = {0};
+        uint8_t data_buf[33] = {0};
+        
+        data_buf[0] = R_RX_PAYLOAD;
+        for (int i = 1; i <= size_of_data; i++) {
+            data_buf[i] = 0x00;
+        }
+
+        gpio_put(PIN_CSn, 0);
+        spi_write_read_blocking(NRF_SPI_PORT, data_buf, recieved_data, size_of_data + 1);
+
+        for (int i = 0; i < size_of_data; i++) {
+            buffer[i] = recieved_data[i + 1];
+        }
+
+        nrf_write_reg(NRF_STATUS, 0b0100'0000);
+    }
+    else{
+        printf("Nothing to read yet!");
+    }
 }
 
 
@@ -205,8 +308,12 @@ void bmp180_read_n_convert(float &final_temp, float &final_pressure){
 
 
 void hmc5883L_reset(){
-    //Enable with 8 samples average 011 + 15Hz(deaulft) 10000 
+    //Enable with 8 samples average + 15Hz(deaulft) 10000 
     i2c_write_register(HMC5883L_ADDR, REG_CONFIG_A, 0x70);
+
+    //Default
+    i2c_write_register(HMC5883L_ADDR, REG_CONFIG_B, 0x20);
+
 
     //Either 0x00 for continuous 0x01 for single or 0x02 for idle
     i2c_write_register(HMC5883L_ADDR, REG_MODE, 0x00);
@@ -220,9 +327,7 @@ void hmc5883L_read(int16_t &mx, int16_t &my, int16_t &mz){
     mx = (data[0] << 8) | data[1];
     my = (data[2] << 8) | data[3];
     mz = (data[4] << 8) | data[5];
-
 }
-
 
 void mpu6050_reset(){
     // Enable with clock speed of gyro x
@@ -314,7 +419,41 @@ int main(){
     gpio_pull_up(PIN_SDA);
 
     //SPI Init
-    
+    spi_init(NRF_SPI_PORT, 1000*1000);
+    gpio_set_function(PIN_MISO, GPIO_FUNC_SPI);
+    gpio_set_function(PIN_SCK,  GPIO_FUNC_SPI);
+    gpio_set_function(PIN_MOSI, GPIO_FUNC_SPI);
+    gpio_init(PIN_CE);
+    gpio_init(PIN_CSn);
+    gpio_set_dir(PIN_CE, GPIO_OUT);
+    gpio_set_dir(PIN_CSn, GPIO_OUT);
+
+    //CSn active low when sending message
+    gpio_put(PIN_CSn, 1);
+
+    //nrf init
+    nrf_write_reg(CONFIG, CONFIG_RX);
+    sleep_ms(2);
+
+    // #define SETUP_RETR    0x04 // AAAABBBB | Auto Retransmit Delay (A) - 0000 = 250uS delay, each increment increases by 250 uS delay | Auto Retransmit Count (B) - 0000 for 1, 1111 for 15 
+    nrf_write_reg(EN_AA, 0x01); 
+    nrf_write_reg(RF_CH, CHANNEL);
+    nrf_write_reg(RF_SETUP, DATA_RATE);
+    // nrf_write_reg(RX_PW_P0, DATA_SIZE);
+    nrf_write_reg(EN_RXADDR, 0x01);
+    nrf_write_reg(SETUP_AW, 0x03);
+    nrf_write_reg(SETUP_RETR, 0x2F);
+
+    uint8_t nrf_addr[5] = {0xE7, 0xE7, 0xE7, 0xE7, 0xE7};
+    nrf_writeAlot_reg(RX_ADDR_P0, nrf_addr, 5);
+    nrf_writeAlot_reg(TX_ADDR, nrf_addr, 5);
+
+    nrf_send_cmd_data(NRF_ACTIVATE, 0x73);
+    nrf_write_reg(DYNPD, 0x01);
+    nrf_write_reg(NRF_FEATURES, 0b0000'0110);
+
+    gpio_put(PIN_CE, 1);   
+
 
     //Motor Init
     int motors[] = {motor1A, motor1B, motor2A, motor2B, motor3A, motor3B, motor4A, motor4B};
@@ -333,84 +472,105 @@ int main(){
     mpu6050_reset();
     sleep_ms(3000);
 
-    // mpu6050_calibrate();
+    mpu6050_calibrate();
     bmp180_read_calibration();
     
+    uint8_t message[32] = {0};
+    printf("CONFIG: %02X\n", nrf_read_reg(CONFIG));
+    printf("RF_CH: %02X\n", nrf_read_reg(RF_CH));
+    printf("RF_SETUP: %02X\n", nrf_read_reg(RF_SETUP));
+    printf("STATUS: %02X\n", nrf_read_reg(NRF_STATUS));
+
     while (true) {
+        // uint8_t status = nrf_read_reg(NRF_STATUS);
+        // printf("STATUS: %02X\n", nrf_read_reg(NRF_STATUS));
+
+        // nrf_read_payload(message);
+
+        // printf("Packet contents: ");
+        // for (int i = 0; i < 32; i++) {
+        //     printf("%02X ", message[i]);
+        // }
+        // printf("\n");
         
+        //All motors max speed in proper spin
         // CW
-        pwm_set_chan_level(slices[2], pwm_gpio_to_channel(motor2A), 0); 
-        pwm_set_chan_level(slices[6], pwm_gpio_to_channel(motor4A), 0);
+        // pwm_set_chan_level(slices[S2], pwm_gpio_to_channel(motor2A), 0); 
+        // pwm_set_chan_level(slices[S4], pwm_gpio_to_channel(motor4A), 1000);
 
-         pwm_set_chan_level(slices[3], pwm_gpio_to_channel(motor2B), 200);
-        pwm_set_chan_level(slices[7], pwm_gpio_to_channel(motor4B), 200);
+        // pwm_set_chan_level(slices[S2], pwm_gpio_to_channel(motor2B), 1000);
+        // pwm_set_chan_level(slices[S4], pwm_gpio_to_channel(motor4B), 0);
 
-        //CCW
-        pwm_set_chan_level(slices[0], pwm_gpio_to_channel(motor1A), 200);
-        pwm_set_chan_level(slices[4], pwm_gpio_to_channel(motor3A), 200);
-
-        pwm_set_chan_level(slices[1], pwm_gpio_to_channel(motor1B), 0);
-        pwm_set_chan_level(slices[5], pwm_gpio_to_channel(motor3B), 0);
-
+        // //CCW
+        // pwm_set_chan_level(slices[S1], pwm_gpio_to_channel(motor1A), 1000);
+        // pwm_set_chan_level(slices[S3], pwm_gpio_to_channel(motor3A), 1000);
         
-       
+        // pwm_set_chan_level(slices[S1], pwm_gpio_to_channel(motor1B), 0);
+        // pwm_set_chan_level(slices[S3], pwm_gpio_to_channel(motor3B), 0);
 
 
-
-
+        //Smooth increase and decrease in speed
         // for(int i = 0; i < 1000; i ++){
-        //     pwm_set_chan_level(slices[0], pwm_gpio_to_channel(motor1A), i);
-        //     pwm_set_chan_level(slices[2], pwm_gpio_to_channel(motor2A), i);
-        //     pwm_set_chan_level(slices[4], pwm_gpio_to_channel(motor3A), i);
-        //     pwm_set_chan_level(slices[6], pwm_gpio_to_channel(motor4A), i);
+        //     pwm_set_chan_level(slices[S1], pwm_gpio_to_channel(motor1A), i);
+        //     pwm_set_chan_level(slices[S2], pwm_gpio_to_channel(motor2B), i);
+        //     pwm_set_chan_level(slices[S3], pwm_gpio_to_channel(motor3A), i);
+        //     pwm_set_chan_level(slices[S4], pwm_gpio_to_channel(motor4B), i);
         //     sleep_ms(10);
         // }
 
         // for(int i = 1000; i > 0 ; i --){
-        //     pwm_set_chan_level(slices[0], pwm_gpio_to_channel(motor1A), i);
-        //     pwm_set_chan_level(slices[2], pwm_gpio_to_channel(motor2A), i);
-        //     pwm_set_chan_level(slices[4], pwm_gpio_to_channel(motor3A), i);
-        //     pwm_set_chan_level(slices[6], pwm_gpio_to_channel(motor4A), i);
+        //     pwm_set_chan_level(slices[S1], pwm_gpio_to_channel(motor1A), i);
+        //     pwm_set_chan_level(slices[S2], pwm_gpio_to_channel(motor2B), i);
+        //     pwm_set_chan_level(slices[S3], pwm_gpio_to_channel(motor3A), i);
+        //     pwm_set_chan_level(slices[S4], pwm_gpio_to_channel(motor4B), i);
         //     sleep_ms(10);
         // }
 
 
-        // mpu6050_read(raw_ax, raw_ay, raw_az, mpu_raw_temp, raw_gx, raw_gy, raw_gz);
+        // testing gear ratio
+        // pwm_set_chan_level(slices[S2], pwm_gpio_to_channel(motor2B), 0);
+        // pwm_set_chan_level(slices[S2], pwm_gpio_to_channel(motor2A), 1000);
+
+        // pwm_set_chan_level(slices[S3], pwm_gpio_to_channel(motor3B), 1000);
+        // pwm_set_chan_level(slices[S3], pwm_gpio_to_channel(motor3A), 0);
+
+
+        mpu6050_read(raw_ax, raw_ay, raw_az, mpu_raw_temp, raw_gx, raw_gy, raw_gz);
         
-        // accel_x_g = (raw_ax - offsets.ax) / 4096.0;
-        // accel_y_g = (raw_ay - offsets.ay) / 4096.0;
-        // accel_z_g = (raw_az - offsets.az) / 4096.0;
-        // mpu_temp_c = (mpu_raw_temp / 340.0) + 36.53;
-        // gyro_x_d = (raw_gx - offsets.gx) / 65.5;
-        // gyro_y_d = (raw_gy - offsets.gy) / 65.5;
-        // gyro_z_d = (raw_gz - offsets.gz) / 65.5;
+        accel_x_g = (raw_ax - offsets.ax) / 4096.0;
+        accel_y_g = (raw_ay - offsets.ay) / 4096.0;
+        accel_z_g = (raw_az - offsets.az) / 4096.0;
+        mpu_temp_c = (mpu_raw_temp / 340.0) + 36.53;
+        gyro_x_d = (raw_gx - offsets.gx) / 65.5;
+        gyro_y_d = (raw_gy - offsets.gy) / 65.5;
+        gyro_z_d = (raw_gz - offsets.gz) / 65.5;
 
-        // hmc5883L_read(raw_mx, raw_my, raw_mz);
-        // magn_x_gs = raw_mx * 0.00092f;
-        // magn_y_gs = raw_my * 0.00092f;
-        // magn_z_gs = raw_mz * 0.00092f;
+        hmc5883L_read(raw_mx, raw_my, raw_mz);
+        magn_x_gs = raw_mx * 0.00092f;
+        magn_y_gs = raw_my * 0.00092f;
+        magn_z_gs = raw_mz * 0.00092f;
 
-        // bmp180_read_n_convert(baro_temp, pressure);
+        bmp180_read_n_convert(baro_temp, pressure);
 
 
-        // printf("\n");
-        // printf("Accel (g): X=%.2f Y=%.2f Z=%.2f | Temp of MPU: %.1f C | Gyro (deg/s): X=%.2f Y=%.2f Z=%.2f\n", 
-        //        accel_x_g, accel_y_g, accel_z_g, mpu_temp_c, gyro_x_d, gyro_y_d, gyro_z_d);
+        printf("Accel (g): X=%.2f Y=%.2f Z=%.2f | Temp of MPU: %.1f C | Gyro (deg/s): X=%.2f Y=%.2f Z=%.2f\n", 
+               accel_x_g, accel_y_g, accel_z_g, mpu_temp_c, gyro_x_d, gyro_y_d, gyro_z_d);
 
-        // printf("Magnet (gs): X=%.2f Y=%.2f Z=%.2f\n", 
-        //        magn_x_gs, magn_y_gs, magn_z_gs);
+        printf("Magnet (gs): X=%.2f Y=%.2f Z=%.2f\n", 
+               magn_x_gs, magn_y_gs, magn_z_gs);
 
-        // printf("Temp(C): Temp=%.2f\n", baro_temp);
+        printf("Temp(C): Temp=%.2f\n", baro_temp);
 
-        // printf("Pressure(kPa): Pressure=%.2f\n", pressure);
+        printf("Pressure(kPa): Pressure=%.2f\n", pressure);
         
+        sleep_ms(50);
 
 
+        printf("\033[2J\033[1;1H");
         // calculate_yaw();
         // calculate_pitch();
         // calculate_roll();
         // calculate_height();
 
-        sleep_ms(50);
     }
 }
