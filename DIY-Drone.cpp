@@ -197,35 +197,41 @@ uint8_t nrf_read_reg(uint8_t reg) {
 
     // rx_buf[0] contains the nRF Status byte
     // rx_buf[1] contains the actual register value we asked for
+    // printf("STATUS REGISTER TEST: %02X\n", data[0]);
+
     return data[1];
 }
 
+uint8_t nrf_get_status(){
+    uint8_t NO_OP = 0xFF;
+    uint8_t status;
+
+    gpio_put(PIN_CSn, 0);
+    spi_write_read_blocking(NRF_SPI_PORT, &NO_OP, &status, 1);
+    gpio_put(PIN_CSn, 1);
+
+    return status;
+}
+
 void nrf_read_payload(uint8_t *buffer)
-{
-    uint8_t is_there_data = (nrf_read_reg(NRF_STATUS) & 0b0100'0000);
-
-    if (is_there_data == 0b0100'0000){
-        uint8_t size_of_data = nrf_read_reg(R_RX_PL_WID);
-        uint8_t recieved_data[33] = {0};
-        uint8_t data_buf[33] = {0};
-        
-        data_buf[0] = R_RX_PAYLOAD;
-        for (int i = 1; i <= size_of_data; i++) {
-            data_buf[i] = 0x00;
-        }
-
-        gpio_put(PIN_CSn, 0);
-        spi_write_read_blocking(NRF_SPI_PORT, data_buf, recieved_data, size_of_data + 1);
-
-        for (int i = 0; i < size_of_data; i++) {
-            buffer[i] = recieved_data[i + 1];
-        }
-
-        nrf_write_reg(NRF_STATUS, 0b0100'0000);
+{   
+    uint8_t size_of_data = nrf_read_reg(R_RX_PL_WID);
+    uint8_t recieved_data[33] = {0};
+    uint8_t data_buf[33] = {0};
+    
+    data_buf[0] = R_RX_PAYLOAD;
+    for (int i = 1; i <= size_of_data; i++) {
+        data_buf[i] = 0x00;
     }
-    else{
-        printf("Nothing to read yet!");
+
+    gpio_put(PIN_CSn, 0);
+    spi_write_read_blocking(NRF_SPI_PORT, data_buf, recieved_data, size_of_data + 1);
+
+    for (int i = 0; i < size_of_data; i++) {
+        buffer[i] = recieved_data[i + 1];
     }
+
+    nrf_write_reg(NRF_STATUS, 0b0100'0000);
 }
 
 void nrf_reset(){
@@ -261,7 +267,7 @@ void nrf_reset(){
 
     nrf_send_cmd_data(NRF_ACTIVATE, 0x73);
     nrf_write_reg(DYNPD, 0x01);
-    nrf_write_reg(NRF_FEATURES, 0b0000'0110);
+    nrf_write_reg(NRF_FEATURES, 0x06);
 
     gpio_put(PIN_CE, 1);   
 }
@@ -486,24 +492,30 @@ int main(){
     printf("CONFIG: %02X\n", nrf_read_reg(CONFIG));
     printf("RF_CH: %02X\n", nrf_read_reg(RF_CH));
     printf("RF_SETUP: %02X\n", nrf_read_reg(RF_SETUP));
-    printf("STATUS: %02X\n", nrf_read_reg(NRF_STATUS));
+    printf("STATUS: %02X\n", nrf_get_status());
 
-
+// NRF_STATUS
     while (true) {
         current_time = to_ms_since_boot(get_absolute_time());
         if((current_time - last_run) > LOOP_TIME_MS){
             last_run = current_time;
-            printf("%d", current_time);
-            // uint8_t status = nrf_read_reg(NRF_STATUS);
-            // printf("STATUS: %02X\n", nrf_read_reg(NRF_STATUS));
+            uint8_t status = nrf_get_status();
+            printf("STATUS: %02X\n", status);
 
-            // nrf_read_payload(message);
+            if (status == 0b0100'0000){
+                nrf_read_payload(message);
 
-            // printf("Packet contents: ");
-            // for (int i = 0; i < 32; i++) {
-            //     printf("%02X ", message[i]);
-            // }
-            // printf("\n");
+                printf("Packet contents: ");
+                for (int i = 0; i < 32; i++) {
+                    printf("%02X ", message[i]);
+                }
+                printf("\n");
+            }
+            else{
+                printf("Nothing to read yet!\n");
+            }
+
+            
             
             //All motors max speed in proper spin
             // CW
@@ -547,41 +559,41 @@ int main(){
             // pwm_set_chan_level(slices[S3], pwm_gpio_to_channel(motor3A), 0);
 
 
-            mpu6050_read(raw_ax, raw_ay, raw_az, mpu_raw_temp, raw_gx, raw_gy, raw_gz);
+            // mpu6050_read(raw_ax, raw_ay, raw_az, mpu_raw_temp, raw_gx, raw_gy, raw_gz);
             
-            accel_x_g = (raw_ax - offsets.ax) / 4096.0;
-            accel_y_g = (raw_ay - offsets.ay) / 4096.0;
-            accel_z_g = (raw_az - offsets.az) / 4096.0;
-            mpu_temp_c = (mpu_raw_temp / 340.0) + 36.53;
-            gyro_x_d = (raw_gx - offsets.gx) / 65.5;
-            gyro_y_d = (raw_gy - offsets.gy) / 65.5;
-            gyro_z_d = (raw_gz - offsets.gz) / 65.5;
+            // accel_x_g = (raw_ax - offsets.ax) / 4096.0;
+            // accel_y_g = (raw_ay - offsets.ay) / 4096.0;
+            // accel_z_g = (raw_az - offsets.az) / 4096.0;
+            // mpu_temp_c = (mpu_raw_temp / 340.0) + 36.53;
+            // gyro_x_d = (raw_gx - offsets.gx) / 65.5;
+            // gyro_y_d = (raw_gy - offsets.gy) / 65.5;
+            // gyro_z_d = (raw_gz - offsets.gz) / 65.5;
 
-            calculate_pitch_roll(accel_x_g, accel_y_g, accel_z_g, gyro_x_d, gyro_y_d, gyro_z_d, LOOP_TIME_MS, pitch, roll);
+            // calculate_pitch_roll(accel_x_g, accel_y_g, accel_z_g, gyro_x_d, gyro_y_d, gyro_z_d, LOOP_TIME_MS, pitch, roll);
 
-            hmc5883L_read(raw_mx, raw_my, raw_mz);
-            magn_x_gs = raw_mx / HMC_CONVERSION_VALUE;
-            magn_y_gs = raw_my / HMC_CONVERSION_VALUE;
-            magn_z_gs = raw_mz / HMC_CONVERSION_VALUE;
+            // hmc5883L_read(raw_mx, raw_my, raw_mz);
+            // magn_x_gs = raw_mx / HMC_CONVERSION_VALUE;
+            // magn_y_gs = raw_my / HMC_CONVERSION_VALUE;
+            // magn_z_gs = raw_mz / HMC_CONVERSION_VALUE;
 
-            bmp180_read_n_convert(baro_temp, pressure);
+            // bmp180_read_n_convert(baro_temp, pressure);
 
 
-            printf("Accel (g): X=%.2f Y=%.2f Z=%.2f | Temp of MPU: %.1f C | Gyro (deg/s): X=%.2f Y=%.2f Z=%.2f\n", 
-                accel_x_g, accel_y_g, accel_z_g, mpu_temp_c, gyro_x_d, gyro_y_d, gyro_z_d);
+            // printf("Accel (g): X=%.2f Y=%.2f Z=%.2f | Temp of MPU: %.1f C | Gyro (deg/s): X=%.2f Y=%.2f Z=%.2f\n", 
+            //     accel_x_g, accel_y_g, accel_z_g, mpu_temp_c, gyro_x_d, gyro_y_d, gyro_z_d);
 
-            printf("Magnet (gs): X=%.2f Y=%.2f Z=%.2f\n", 
-                magn_x_gs, magn_y_gs, magn_z_gs);
+            // printf("Magnet (gs): X=%.2f Y=%.2f Z=%.2f\n", 
+            //     magn_x_gs, magn_y_gs, magn_z_gs);
 
-            printf("Temp(C): Temp=%.2f\n", baro_temp);
+            // printf("Temp(C): Temp=%.2f\n", baro_temp);
 
-            printf("Pressure(Pa): Pressure=%0.2f\n", pressure);
+            // printf("Pressure(Pa): Pressure=%0.2f\n", pressure);
 
-            altitude = 44330 * (1 - pow((pressure / 101325.0f), 1/5.255));
+            // altitude = 44330 * (1 - pow((pressure / 101325.0f), 1/5.255));
 
-            printf("Altitude(m): %0.2f\n", altitude);
-            printf("Pitch: %0.2f\n", pitch);
-            printf("Roll: %0.2f\n", roll);
+            // printf("Altitude(m): %0.2f\n", altitude);
+            // printf("Pitch: %0.2f\n", pitch);
+            // printf("Roll: %0.2f\n", roll);
         }
     }
 }
