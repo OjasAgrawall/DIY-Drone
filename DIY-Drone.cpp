@@ -117,6 +117,7 @@ float mpu_temp_c;
 #define PIN_CSn  13
 #define PIN_SCK  10
 #define PIN_MOSI 11
+#define PIN_IRQ  17
 
 // Core nRF24L01 Commands
 #define R_REGISTER    0x00 // useless but makes it more readable
@@ -150,6 +151,9 @@ float mpu_temp_c;
 #define DATA_SIZE 0x03
 #define CONFIG_TX 0x02
 #define CONFIG_RX 0x03
+
+uint8_t message[32] = {0};
+
 
 //helper functions to read and write registers for 12c
 void i2c_read_registers(uint8_t device, uint8_t reg, uint8_t *buffer, size_t len) {
@@ -565,12 +569,15 @@ int main(){
     pwm_set_enabled(slice1, true);
     pwm_set_enabled(slice3, true);
 
+    gpio_init(PIN_IRQ);
+    gpio_set_dir(PIN_IRQ, GPIO_IN);
+    gpio_pull_up(PIN_IRQ);
+
     mpu6050_calibrate();
     bmp180_read_calibration();
     
     sleep_ms(3000);
 
-    uint8_t message[32] = {0};
     printf("CONFIG: %02X\n", nrf_read_reg(CONFIG));
     printf("RF_CH: %02X\n", nrf_read_reg(RF_CH));
     printf("RF_SETUP: %02X\n", nrf_read_reg(RF_SETUP));
@@ -582,17 +589,9 @@ int main(){
             last_run = current_time;
             
             sleep_ms(4);
-            uint8_t status = nrf_get_status();
-            printf("STATUS: %02X\n", status);
+            printf("IRQ PIN: %d\n", gpio_get(PIN_IRQ));
 
-            
-            // gpio_put(PIN_CE, 0);
-            // uint8_t rpd = nrf_read_reg(REG_RPD);
-            // printf("RF signal received: %02X\n", rpd);
-
-            // gpio_put(PIN_CE, 1); 
-
-            if ((status & 0x40) == 0x40){
+            if (gpio_get(PIN_IRQ) == 0){
                 nrf_read_payload(message);
 
                 printf("Packet contents: ");
@@ -600,9 +599,6 @@ int main(){
                     printf("%02X ", message[i]);
                 }
                 printf("\n");
-            }
-            else{
-                printf("Nothing to read yet!\n");
             }
 
             // printf("Accel\n");
