@@ -588,7 +588,6 @@ int main(){
         if((current_time - last_run) > LOOP_TIME_MS){
             last_run = current_time;
             
-            sleep_ms(4);
             printf("IRQ PIN: %d\n", gpio_get(PIN_IRQ));
 
             if (gpio_get(PIN_IRQ) == 0){
@@ -653,7 +652,6 @@ int main(){
             // magn_z_gs = raw_mz / HMC_CONVERSION_VALUE;
 
             // bmp180_read_n_convert(baro_temp, pressure);
-
 
             // printf("Accel (g): X=%.2f Y=%.2f Z=%.2f | Temp of MPU: %.1f C | Gyro (deg/s): X=%.2f Y=%.2f Z=%.2f\n", 
             //     accel_x_g, accel_y_g, accel_z_g, mpu_temp_c, gyro_x_d, gyro_y_d, gyro_z_d);
