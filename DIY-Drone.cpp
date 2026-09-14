@@ -88,36 +88,14 @@ float altitude, pitch, roll, yaw;
 float baro_temp;
 float mpu_temp_c;
 
-
-// Motors 
-#define motor1A 6
-#define motor1B 7 
-
-#define motor2A 8 
-#define motor2B 9 
-
-#define motor3A 18
-#define motor3B 19
-
-#define motor4A 20
-#define motor4B 21
-
-#define S1 0
-#define S2 2
-#define S3 4
-#define S4 6
-
-#define wrap 1000
-
-
 // SPI Defines
 #define NRF_SPI_PORT spi1
-#define PIN_CE   16
-#define PIN_MISO 12
-#define PIN_CSn  13
-#define PIN_SCK  10
-#define PIN_MOSI 11
-#define PIN_IRQ  17
+#define PIN_CE   3
+#define PIN_MISO 4 //RX
+#define PIN_CSn  5
+#define PIN_SCK  2
+#define PIN_MOSI 7 //TX
+#define PIN_IRQ  6
 
 // Core nRF24L01 Commands
 #define R_REGISTER    0x00 // useless but makes it more readable
@@ -284,8 +262,11 @@ void nrf_reset(){
     gpio_set_function(PIN_MOSI, GPIO_FUNC_SPI);
     gpio_init(PIN_CE);
     gpio_init(PIN_CSn);
+    gpio_init(PIN_IRQ);
     gpio_set_dir(PIN_CE, GPIO_OUT);
     gpio_set_dir(PIN_CSn, GPIO_OUT);
+    gpio_set_dir(PIN_IRQ, GPIO_IN);
+    gpio_pull_up(PIN_IRQ);
 
     //CSn active low when sending message
     gpio_put(PIN_CSn, 1);
@@ -493,40 +474,7 @@ void calculate_pitch_roll(uint8_t ax, uint8_t ay, uint8_t az, uint8_t gx, uint8_
     roll  = 0.98 * roll  + 0.02 * accelRoll;
 }
 
-void motors_setup(){
-    //Motor Init
-    int motors[] = {motor1A, motor1B, motor2A, motor2B, motor3A, motor3B, motor4A, motor4B};
-    uint slices[8];
-
-    for (int i = 0; i < 8; i ++){
-        gpio_set_dir(motors[i], GPIO_OUT);
-        gpio_set_function(motors[i], GPIO_FUNC_PWM);
-
-        slices[i] = pwm_gpio_to_slice_num(motors[i]);
-        pwm_set_wrap(slices[i], wrap);
-        pwm_set_enabled(slices[i], true);
-    }
-}
-
-#define LOOP_TIME_MS 50 //ms
-uint32_t last_run = 0;
-uint32_t current_time = to_ms_since_boot(get_absolute_time());
-int main(){   
-    stdio_init_all();
-
-    // I2C init
-    i2c_init(i2c_PORT, 100 * 1000);
-    gpio_set_function(PIN_SCL, GPIO_FUNC_I2C);
-    gpio_set_function(PIN_SDA, GPIO_FUNC_I2C);
-    gpio_pull_up(PIN_SCL);
-    gpio_pull_up(PIN_SDA);
-
-    // Calibrations and resets
-    nrf_reset();
-    mpu6050_reset();
-    hmc5883L_reset();
-    sleep_ms(100);
-
+void motors_setup(bool calibrate=false){
     //Motor Setup
     gpio_set_function(MOTOR_PIN1, GPIO_FUNC_PWM);
     gpio_set_function(MOTOR_PIN2, GPIO_FUNC_PWM);
@@ -551,37 +499,60 @@ int main(){
     pwm_set_clkdiv(slice3, PWM_DIVISOR);
     pwm_set_wrap(slice3, PWM_WRAP);
 
+    if (!calibrate){
+        pwm_set_chan_level(slice1, channel1, MIN_THROTTLE);
+        pwm_set_chan_level(slice2, channel2, MIN_THROTTLE + 40);
+        pwm_set_chan_level(slice3, channel3, MIN_THROTTLE);
+        pwm_set_chan_level(slice4, channel4, MIN_THROTTLE);
 
-    // printf("Connect the battery.\n");
-    // pwm_set_chan_level(slice1, channel1, 2000);
-    // pwm_set_chan_level(slice2, channel2, 2040);
+        pwm_set_enabled(slice1, true);
+        pwm_set_enabled(slice3, true);
+    }
+    else{
+        printf("Connect the battery.\n");
+        pwm_set_chan_level(slice1, channel1, MAX_THROTTLE);
+        pwm_set_chan_level(slice2, channel2, MAX_THROTTLE + 40);
+        pwm_set_chan_level(slice3, channel3, MAX_THROTTLE);
+        pwm_set_chan_level(slice4, channel4, MAX_THROTTLE);
 
-    // pwm_set_enabled(slice1, true);
+        pwm_set_enabled(slice1, true);
+        pwm_set_enabled(slice3, true);
+        sleep_ms(6000);
 
-    // sleep_ms(6000);
-    printf("low\n");
+        printf("low\n");
+        pwm_set_chan_level(slice1, channel1, MIN_THROTTLE);
+        pwm_set_chan_level(slice2, channel2, MIN_THROTTLE + 40);
+        pwm_set_chan_level(slice3, channel3, MIN_THROTTLE);
+        pwm_set_chan_level(slice4, channel4, MIN_THROTTLE);
+    }
+}
 
-    pwm_set_chan_level(slice1, channel1, MIN_THROTTLE);
-    pwm_set_chan_level(slice2, channel2, MIN_THROTTLE + 40);
-    pwm_set_chan_level(slice3, channel3, MIN_THROTTLE);
-    pwm_set_chan_level(slice4, channel4, MIN_THROTTLE);
+#define LOOP_TIME_MS 50 //ms
+uint32_t last_run = 0;
+uint32_t current_time = to_ms_since_boot(get_absolute_time());
+int main(){   
+    stdio_init_all();
 
-    pwm_set_enabled(slice1, true);
-    pwm_set_enabled(slice3, true);
+    // I2C init
+    i2c_init(i2c_PORT, 100 * 1000);
+    gpio_set_function(PIN_SCL, GPIO_FUNC_I2C);
+    gpio_set_function(PIN_SDA, GPIO_FUNC_I2C);
+    gpio_pull_up(PIN_SCL);
+    gpio_pull_up(PIN_SDA);
 
-    gpio_init(PIN_IRQ);
-    gpio_set_dir(PIN_IRQ, GPIO_IN);
-    gpio_pull_up(PIN_IRQ);
+    // Reset / Setup
+    nrf_reset();
+    mpu6050_reset();
+    hmc5883L_reset();
+    motors_setup();
+    sleep_ms(100);
 
+    //Calibrates
     mpu6050_calibrate();
     bmp180_read_calibration();
     
+    printf("Reset and Calibration Complete");
     sleep_ms(3000);
-
-    printf("CONFIG: %02X\n", nrf_read_reg(CONFIG));
-    printf("RF_CH: %02X\n", nrf_read_reg(RF_CH));
-    printf("RF_SETUP: %02X\n", nrf_read_reg(RF_SETUP));
-    printf("STATUS: %02X\n", nrf_get_status());
 
     while (true) {
         current_time = to_ms_since_boot(get_absolute_time());
