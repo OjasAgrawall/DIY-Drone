@@ -12,11 +12,24 @@
 #include "hardware/pwm.h"
 
 // Motors 
-#define MOTOR_PIN1 20
-#define MOTOR_PIN2 21
 
-#define MOTOR_PIN3 6
-#define MOTOR_PIN4 7
+//Slice 1
+#define MOTOR_PIN1 18
+#define MOTOR_PIN2 19
+
+//Slice 2
+#define MOTOR_PIN3 20
+#define MOTOR_PIN4 21
+
+uint8_t slice1;
+uint8_t slice2;
+uint8_t slice3;
+uint8_t slice4;
+
+uint8_t channel1;
+uint8_t channel2;
+uint8_t channel3;
+uint8_t channel4;
 
 const float PWM_DIVISOR = 125.0f;
 const uint16_t PWM_WRAP = 20000;
@@ -89,7 +102,7 @@ float baro_temp;
 float mpu_temp_c;
 
 // SPI Defines
-#define NRF_SPI_PORT spi1
+#define NRF_SPI_PORT spi0
 #define PIN_CE   3
 #define PIN_MISO 4 //RX
 #define PIN_CSn  5
@@ -113,7 +126,7 @@ float mpu_temp_c;
 #define SETUP_AW      0x03 // xxxxxxAA | A - Address width 01 = 3 bytes, 10 = 4 bytes, 11 = 5 bytes
 #define SETUP_RETR    0x04 // AAAABBBB | Auto Retransmit Delay (A) - 0000 = 250uS delay, each increment increases by 250 uS delay | Auto Retransmit Count (B) - 0000 for 1, 1111 for 15 
 #define RF_CH         0x05 // xAAAAAAA | A - Sets the frequency to operate at
-#define RF_SETUP      0x06 // xxxABCCD | A - Force PLL lock (testing) | B - Data rate 0 = 1 Mbps 1 = 2 Mbps | C - RF output power 11 = strongest | D - Enable LNA
+#define RF_SETUP      0x06 // AxBCDEEx | A - Continous carrier transmit | B - RF data rate set to 250kbps | C - force PLL lock (testing) | D - data rate: 0 for 1mbps, 1 for 2 mbps, 0 but B=1 for 250kbps| E - RF output power
 #define NRF_STATUS    0x07 // xABCDDDE | A - Asserts when data ready in RX FIFO (W1C) | B - Asserts when data sent on TX FIFO, If ACK is EN, only asserts when ACK received (W1C) | C - Asserts when MAX_RT is reached (W1C) | D - Data Pipe number for the payload at RX FIFO | E - TX FIFO Full
 #define RX_ADDR_P0    0x0A // 39A | A - RX Address for Pipe 0 | Reset value = 0xE7E7E7E7E7
 #define TX_ADDR       0x10 // 39A | A - TX Address for Auto Ack set RX_ADDR_P0 equal to this value | Reset value = 0xE7E7E7E7E7
@@ -125,7 +138,7 @@ float mpu_temp_c;
 
 //other values
 #define CHANNEL 120
-#define DATA_RATE 0x26
+#define DATA_RATE 0x06
 #define DATA_SIZE 0x03
 #define CONFIG_TX 0x02
 #define CONFIG_RX 0x03
@@ -278,8 +291,8 @@ void nrf_reset(){
 
     // #define SETUP_RETR    0x04 // AAAABBBB | Auto Retransmit Delay (A) - 0000 = 250uS delay, each increment increases by 250 uS delay | Auto Retransmit Count (B) - 0000 for 1, 1111 for 15 
     nrf_write_reg(EN_AA, 0x01); 
-    nrf_write_reg(RF_CH, CHANNEL);
-    nrf_write_reg(RF_SETUP, DATA_RATE);
+    nrf_write_reg(RF_CH, 120);
+    nrf_write_reg(RF_SETUP, 0x20);
     // nrf_write_reg(RX_PW_P0, DATA_SIZE);
     nrf_write_reg(EN_RXADDR, 0x01);
     nrf_write_reg(SETUP_AW, 0x03);
@@ -481,17 +494,17 @@ void motors_setup(bool calibrate=false){
     gpio_set_function(MOTOR_PIN3, GPIO_FUNC_PWM);
     gpio_set_function(MOTOR_PIN4, GPIO_FUNC_PWM);
 
-    uint8_t slice1 = pwm_gpio_to_slice_num(MOTOR_PIN1);
-    uint8_t channel1 = pwm_gpio_to_channel(MOTOR_PIN1);
-    
-    uint8_t slice2 = pwm_gpio_to_slice_num(MOTOR_PIN2);
-    uint8_t channel2 = pwm_gpio_to_channel(MOTOR_PIN2);
+    slice1 = pwm_gpio_to_slice_num(MOTOR_PIN1);
+    channel1 = pwm_gpio_to_channel(MOTOR_PIN1);
 
-    uint8_t slice3 = pwm_gpio_to_slice_num(MOTOR_PIN3);
-    uint8_t channel3 = pwm_gpio_to_channel(MOTOR_PIN3);
-    
-    uint8_t slice4 = pwm_gpio_to_slice_num(MOTOR_PIN4);
-    uint8_t channel4 = pwm_gpio_to_channel(MOTOR_PIN4);
+    slice2 = pwm_gpio_to_slice_num(MOTOR_PIN2);
+    channel2 = pwm_gpio_to_channel(MOTOR_PIN2);
+
+    slice3 = pwm_gpio_to_slice_num(MOTOR_PIN3);
+    channel3 = pwm_gpio_to_channel(MOTOR_PIN3);
+
+    slice4 = pwm_gpio_to_slice_num(MOTOR_PIN4);
+    channel4 = pwm_gpio_to_channel(MOTOR_PIN4);
 
     pwm_set_clkdiv(slice1, PWM_DIVISOR);
     pwm_set_wrap(slice1, PWM_WRAP);
@@ -501,7 +514,7 @@ void motors_setup(bool calibrate=false){
 
     if (!calibrate){
         pwm_set_chan_level(slice1, channel1, MIN_THROTTLE);
-        pwm_set_chan_level(slice2, channel2, MIN_THROTTLE + 40);
+        pwm_set_chan_level(slice2, channel2, MIN_THROTTLE);
         pwm_set_chan_level(slice3, channel3, MIN_THROTTLE);
         pwm_set_chan_level(slice4, channel4, MIN_THROTTLE);
 
@@ -511,7 +524,7 @@ void motors_setup(bool calibrate=false){
     else{
         printf("Connect the battery.\n");
         pwm_set_chan_level(slice1, channel1, MAX_THROTTLE);
-        pwm_set_chan_level(slice2, channel2, MAX_THROTTLE + 40);
+        pwm_set_chan_level(slice2, channel2, MAX_THROTTLE);
         pwm_set_chan_level(slice3, channel3, MAX_THROTTLE);
         pwm_set_chan_level(slice4, channel4, MAX_THROTTLE);
 
@@ -551,8 +564,12 @@ int main(){
     mpu6050_calibrate();
     bmp180_read_calibration();
     
-    printf("Reset and Calibration Complete");
+    printf("Reset and Calibration Complete\n");
     sleep_ms(3000);
+    printf("CONFIG: %02X\n", nrf_read_reg(CONFIG));
+    printf("RF_CH: %02X\n", nrf_read_reg(RF_CH));
+    printf("RF_SETUP: %02X\n", nrf_read_reg(RF_SETUP));
+    printf("STATUS: %02X\n", nrf_get_status());
 
     while (true) {
         current_time = to_ms_since_boot(get_absolute_time());
@@ -560,6 +577,7 @@ int main(){
             last_run = current_time;
             
             printf("IRQ PIN: %d\n", gpio_get(PIN_IRQ));
+            printf("status: %02X\n", nrf_get_status());
 
             if (gpio_get(PIN_IRQ) == 0){
                 nrf_read_payload(message);
@@ -573,13 +591,13 @@ int main(){
 
             // printf("Accel\n");
 
-            // for (uint16_t t = MIN_THROTTLE; t <= (MIN_THROTTLE + 1000); t += 10) {
+            // for (uint16_t t = MIN_THROTTLE; t <= (MIN_THROTTLE + 500); t += 10) {
             //     pwm_set_chan_level(slice1, channel1, t);
             //     pwm_set_chan_level(slice2, channel2, t);
             //     pwm_set_chan_level(slice3, channel3, t);
             //     pwm_set_chan_level(slice4, channel4, t);
             //     printf("Current speed: %d\n", t);
-            //     sleep_ms(1000); 
+            //     sleep_ms(50); 
             // }
 
             // // Hold at 40% throttle for 3 seconds
@@ -600,7 +618,7 @@ int main(){
 
             // printf("Stopping motor\n");
             // pwm_set_chan_level(slice1, channel1, MIN_THROTTLE);
-            // pwm_set_chan_level(slice2, channel2, MIN_THROTTLE + 40);
+            // pwm_set_chan_level(slice2, channel2, MIN_THROTTLE);
             // pwm_set_chan_level(slice3, channel3, MIN_THROTTLE);
             // pwm_set_chan_level(slice4, channel4, MIN_THROTTLE);
             // sleep_ms(4000); // Keep stopped for 4 seconds
